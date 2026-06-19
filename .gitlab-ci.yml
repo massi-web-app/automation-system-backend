@@ -1,0 +1,110 @@
+stages:
+  - build
+  - test
+  - deploy
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "master"'
+    - when: never
+
+build:
+  stage: build
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+  tags:
+    - web-runner
+  script:
+    - echo "Pipeline is working!"
+    - docker stop backend || true
+    - docker rm backend || true
+    - docker rmi backend || true
+    - cd /opt/automation-system-hr/backend
+    - sudo chown -R gitlab-runner:gitlab-runner .
+    - git pull origin develop
+    - find storage /opt/automation-system-hr/backend/bootstrap/cache -type d -exec chmod 775 {} \;
+    - find storage /opt/automation-system-hr/backend/bootstrap/cache -type f -exec chmod 664 {} \;
+    - sudo chgrp -R www-data /opt/automation-system-hr/backend/bootstrap/cache || true
+    - sudo chown -R www-data:www-data /opt/automation-system-hr/backend/bootstrap/cache || true
+    - docker exec backend_automation php artisan optimize:clear
+
+test:
+  stage: test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+  tags:
+    - web-runner
+  script:
+    - echo "Running containers for testing..."
+    - cd /opt/automation-system-hr
+    - docker compose up -d
+    - sleep 15
+    - echo "Running PHPUnit tests..."
+    - docker exec backend_automation chmod +x ./vendor/bin/phpunit
+    - docker exec backend_automation ./vendor/bin/phpunit --configuration phpunit.xml
+    - echo "Tests passed ✅"
+    - docker compose down
+
+deploy:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+  tags:
+    - web-runner
+  script:
+    - echo "Deploying the application..."
+    - cd /opt/automation-system-hr
+    - docker compose up -d
+    - docker exec backend_automation php artisan optimize
+# ---------------- PRODUCTION (master) ----------------
+
+build_prod:
+  stage: build
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+  tags:
+    - automation-system-frontend-production
+  script:
+    - echo "Pipeline is working!"
+    - docker stop backend || true
+    - docker rm backend || true
+    - docker rmi backend || true
+    - cd /opt/automation-system/backend
+    - sudo chown -R gitlab-runner:gitlab-runner .
+    - git pull origin master
+    - find storage /opt/automation-system/backend/bootstrap/cache -type d -exec chmod 775 {} \;
+    - find storage /opt/automation-system/backend/bootstrap/cache -type f -exec chmod 664 {} \;
+    - sudo chgrp -R www-data /opt/automation-system/backend/bootstrap/cache || true
+    - sudo chown -R www-data:www-data /opt/automation-system/backend/bootstrap/cache || true
+    - docker exec backend_automation php artisan optimize:clear
+
+test_prod:
+  stage: test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+  tags:
+    - automation-system-frontend-production
+  script:
+    - echo "Running containers for testing..."
+    - cd /opt/automation-system
+    - docker compose up -d
+    - sleep 15
+    - echo "Running PHPUnit tests..."
+    - docker exec backend_automation chmod +x ./vendor/bin/phpunit
+    - docker exec backend_automation ./vendor/bin/phpunit --configuration phpunit.xml
+    - echo "Tests passed ✅"
+    - docker compose down
+
+deploy_prod:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+  tags:
+    - automation-system-frontend-production
+  script:
+    - echo "Deploying the application..."
+    - cd /opt/automation-system
+    - docker compose up -d
+    - docker  exec backend_automation php artisan optimize
+
